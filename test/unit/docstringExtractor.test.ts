@@ -1,8 +1,5 @@
 import * as assert from 'assert';
-import {
-	extractDocstringAtDefinition,
-	extractDocstringAtPosition,
-} from '../../src/python/docstringExtractor.js';
+import { extractDocstringAtDefinition } from '../../src/python/docstringExtractor.js';
 
 suite('docstringExtractor', () => {
 	test('extracts raw triple-quoted docstring from function definition', () => {
@@ -76,23 +73,5 @@ suite('docstringExtractor', () => {
 		].join('\n');
 
 		assert.strictEqual(extractDocstringAtDefinition(src, 0), undefined);
-	});
-
-	test('extracts docstring when cursor is directly inside it', () => {
-		const src = [
-			'def f(x):',
-			'    r"""',
-			'    Compute $x^2$.',
-			'    """',
-			'    y = "not a docstring $a$"',
-			'    return x',
-		].join('\n');
-
-		const inside = extractDocstringAtPosition(src, 2, 12);
-		assert.ok(inside);
-		assert.strictEqual(inside.text, 'Compute $x^2$.');
-
-		const notDoc = extractDocstringAtPosition(src, 4, 15);
-		assert.strictEqual(notDoc, undefined);
 	});
 });

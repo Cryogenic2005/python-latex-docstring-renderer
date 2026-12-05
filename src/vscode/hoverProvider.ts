@@ -1,9 +1,6 @@
 import * as vscode from 'vscode';
 import { composeHoverMarkdown } from '../composer/hoverComposer.js';
-import {
-	extractDocstringAtDefinition,
-	extractDocstringAtPosition,
-} from '../python/docstringExtractor.js';
+import { extractDocstringAtDefinition } from '../python/docstringExtractor.js';
 import type { MathRenderer } from '../renderer/mathRenderer.js';
 import { getExtensionConfig } from './themeAndConfig.js';
 
@@ -60,24 +57,6 @@ export class PythonLatexHoverProvider implements vscode.HoverProvider {
 
 		this.inFlight.add(guardKey);
 		try {
-			const directDocstring = extractDocstringAtPosition(
-				document.getText(),
-				position.line,
-				position.character
-			);
-			if (directDocstring) {
-				const rendered = composeHoverMarkdown(
-					{ rawDocstring: directDocstring.text, config },
-					this.renderer
-				);
-				if (!rendered) {
-					return undefined;
-				}
-				const md = new vscode.MarkdownString(rendered);
-				md.isTrusted = false;
-				return new vscode.Hover(md);
-			}
-
 			const [hovers, rawDocstring] = await Promise.all([
 				this.fetchExistingHovers(document.uri, position),
 				this.fetchRawDocstring(document, position),
