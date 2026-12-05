@@ -115,4 +115,80 @@ suite('MathRenderer', () => {
 		assert.strictEqual(light.ok, true);
 		assert.notDeepStrictEqual(first, light);
 	});
+
+	test('rejects macro-defining commands and prevents cross-render state poisoning', () => {
+		const renderer = new MathRenderer(16);
+		const baseline = renderer.render('\\alpha', false, DEFAULT_STYLE);
+		assert.strictEqual(baseline.ok, true);
+
+		const disallowed = [
+			'\\def\\alpha{HACKED}',
+			'\\gdef\\alpha{HACKED}',
+			'\\newcommand{\\a}{xxx}\\a',
+			'\\renewcommand{\\alpha}{HACKED}',
+			'\\DeclarePairedDelimiter\\abs{|}{|}\\abs{x}',
+			'\\DeclareMathOperator{\\myop}{op}\\myop',
+			'\\mathtoolsset{showonlyrefs=true}x',
+		];
+
+		for (const expr of disallowed) {
+			const res = renderer.render(expr, false, DEFAULT_STYLE);
+			assert.strictEqual(res.ok, false, `Expected disallowed macro to fail: ${expr}`);
+		}
+
+		// Subsequent uncached render of \alpha must remain identical to baseline
+		renderer.clearCache();
+		const after = renderer.render('\\alpha', false, DEFAULT_STYLE);
+		assert.deepStrictEqual(after, baseline);
+	});
+
+	test('allows LaTeX line break before text matching disallowed macro names', () => {
+		const renderer = new MathRenderer(16);
+		const res = renderer.render(
+			'\\begin{aligned} a &= 1 \\\\ def &= 2 \\end{aligned}',
+			true,
+			DEFAULT_STYLE
+		);
+		assert.strictEqual(res.ok, true);
+	});
+
+	test('isolates equation label state across uncached renders', () => {
+		const renderer = new MathRenderer(16);
+		const first = renderer.render(
+			'\\begin{equation}\\label{eq1} x = 1 \\end{equation}',
+			true,
+			DEFAULT_STYLE
+		);
+		assert.strictEqual(first.ok, true);
+
+		renderer.clearCache();
+		const second = renderer.render(
+			'\\begin{equation}\\label{eq1} x = 2 \\end{equation}',
+			true,
+			DEFAULT_STYLE
+		);
+		assert.strictEqual(second.ok, true);
+	});
+
+	test('rejects SVGs with excessive rendered pixel dimensions', () => {
+		const renderer = new MathRenderer(16);
+		const res = renderer.render('\\rule{99999pt}{99999pt}', true, DEFAULT_STYLE);
+		assert.strictEqual(res.ok, false);
+	});
+
+	test('sanitizes malicious foreground and background color strings', () => {
+		const renderer = new MathRenderer(16);
+		const res = renderer.render('x + y', false, {
+			foregroundColor: 'red" onload="alert(1)',
+			backgroundColor: '#000"/><script>alert(1)</script><rect fill="',
+			scale: 1.0,
+		});
+		assert.strictEqual(res.ok, true);
+		if (res.ok) {
+			const svg = decodeDataUri(res.dataUri);
+			assert.ok(!svg.includes('onload'));
+			assert.ok(!svg.includes('<script'));
+			assert.ok(svg.includes('#d4d4d4'));
+		}
+	});
 });

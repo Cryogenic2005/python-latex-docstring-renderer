@@ -1,5 +1,8 @@
 import type { DocSegment, MathDelimiterKind } from '../types.js';
 
+const MAX_SCAN_INPUT_LENGTH = 65_536;
+const MAX_ENV_NESTING_DEPTH = 32;
+
 const MATH_ENVIRONMENTS = new Set<string>([
 	'matrix',
 	'pmatrix',
@@ -122,7 +125,7 @@ function tryMatchDoctest(text: string, index: number): number {
 	return pos;
 }
 
-function tryMatchInlineCode(text: string, index: number): number {
+function tryMatchInlineCode(text: string, index: number, exhausted: Set<string>): number {
 	if (text[index] !== '`') {
 		return -1;
 	}
@@ -130,9 +133,14 @@ function tryMatchInlineCode(text: string, index: number): number {
 	while (index + ticks < text.length && text[index + ticks] === '`') {
 		ticks++;
 	}
+	const key = `inline-code:${ticks}`;
+	if (exhausted.has(key)) {
+		return -1;
+	}
 	const closer = '`'.repeat(ticks);
 	const closeIdx = text.indexOf(closer, index + ticks);
 	if (closeIdx === -1) {
+		exhausted.add(key);
 		return -1;
 	}
 	return closeIdx + ticks;
@@ -216,13 +224,18 @@ function tryMatchRstMathBlock(text: string, index: number): { end: number; latex
 	};
 }
 
-function tryMatchRstInlineMath(text: string, index: number): { end: number; latex: string; raw: string } | undefined {
-	if (!text.startsWith(':math:`', index)) {
+function tryMatchRstInlineMath(
+	text: string,
+	index: number,
+	exhausted: Set<string>
+): { end: number; latex: string; raw: string } | undefined {
+	if (exhausted.has('rst-inline') || !text.startsWith(':math:`', index)) {
 		return undefined;
 	}
 	const contentStart = index + ':math:`'.length;
 	const closeIdx = text.indexOf('`', contentStart);
 	if (closeIdx === -1) {
+		exhausted.add('rst-inline');
 		return undefined;
 	}
 	const latex = text.slice(contentStart, closeIdx).trim();
@@ -241,9 +254,11 @@ function tryMatchDelimited(
 	index: number,
 	open: string,
 	close: string,
-	allowBlankLine: boolean
+	allowBlankLine: boolean,
+	exhausted: Set<string>
 ): { end: number; latex: string; raw: string } | undefined {
-	if (!text.startsWith(open, index) || isEscaped(text, index)) {
+	const key = `delim:${open}`;
+	if (exhausted.has(key) || !text.startsWith(open, index) || isEscaped(text, index)) {
 		return undefined;
 	}
 	let pos = index + open.length;
@@ -268,10 +283,15 @@ function tryMatchDelimited(
 		}
 		pos++;
 	}
+	exhausted.add(key);
 	return undefined;
 }
 
-function tryMatchStandaloneEnv(text: string, index: number): { end: number; latex: string; raw: string } | undefined {
+function tryMatchStandaloneEnv(
+	text: string,
+	index: number,
+	exhausted: Set<string>
+): { end: number; latex: string; raw: string } | undefined {
 	if (!text.startsWith('\\begin{', index) || isEscaped(text, index)) {
 		return undefined;
 	}
@@ -283,19 +303,28 @@ function tryMatchStandaloneEnv(text: string, index: number): { end: number; late
 	if (!MATH_ENVIRONMENTS.has(envName)) {
 		return undefined;
 	}
+	const key = `env:${envName}`;
+	if (exhausted.has(key)) {
+		return undefined;
+	}
 
 	const beginToken = `\\begin{${envName}}`;
 	const endToken = `\\end{${envName}}`;
 	let depth = 1;
+	let sawEndToken = false;
 	let pos = nameEnd + 1;
 
 	while (pos < text.length) {
 		if (text.startsWith(beginToken, pos) && !isEscaped(text, pos)) {
 			depth++;
+			if (depth > MAX_ENV_NESTING_DEPTH) {
+				return undefined;
+			}
 			pos += beginToken.length;
 			continue;
 		}
 		if (text.startsWith(endToken, pos) && !isEscaped(text, pos)) {
+			sawEndToken = true;
 			depth--;
 			pos += endToken.length;
 			if (depth === 0) {
@@ -310,11 +339,18 @@ function tryMatchStandaloneEnv(text: string, index: number): { end: number; late
 		}
 		pos++;
 	}
+	if (!sawEndToken) {
+		exhausted.add(key);
+	}
 	return undefined;
 }
 
-function tryMatchInlineDollar(text: string, index: number): { end: number; latex: string; raw: string } | undefined {
-	if (text[index] !== '$' || isEscaped(text, index)) {
+function tryMatchInlineDollar(
+	text: string,
+	index: number,
+	exhausted: Set<string>
+): { end: number; latex: string; raw: string } | undefined {
+	if (exhausted.has('inline-dollar') || text[index] !== '$' || isEscaped(text, index)) {
 		return undefined;
 	}
 	// Do not match $$ here
@@ -328,11 +364,24 @@ function tryMatchInlineDollar(text: string, index: number): { end: number; latex
 	}
 
 	let pos = index + 1;
+	let skippedCode = false;
 	while (pos < text.length) {
 		if (text[pos] === '\n') {
 			const nextLineEnd = findLineEnd(text, pos + 1);
-			if (text.slice(pos + 1, nextLineEnd).trim() === '') {
+			const nextLineTrimmed = text.slice(pos + 1, nextLineEnd).trim();
+			if (
+				nextLineTrimmed === '' ||
+				/^(?:[-*+]\s|\d+\.\s|#{1,6}\s|>>>|```|~~~|\.\.\s)/.test(nextLineTrimmed)
+			) {
 				return undefined;
+			}
+		}
+		if (text[pos] === '`' && !isEscaped(text, pos)) {
+			const codeEnd = tryMatchInlineCode(text, pos, exhausted);
+			if (codeEnd !== -1) {
+				skippedCode = true;
+				pos = codeEnd;
+				continue;
 			}
 		}
 		if (text[pos] === '$' && !isEscaped(text, pos)) {
@@ -357,11 +406,19 @@ function tryMatchInlineDollar(text: string, index: number): { end: number; latex
 		}
 		pos++;
 	}
+	if (!skippedCode) {
+		exhausted.add('inline-dollar');
+	}
 	return undefined;
 }
 
 export function scanMathSegments(input: string): DocSegment[] {
+	if (input.length > MAX_SCAN_INPUT_LENGTH) {
+		return [{ type: 'text', value: input }];
+	}
+
 	const segments: DocSegment[] = [];
+	const exhausted = new Set<string>();
 	let textStart = 0;
 	let i = 0;
 
@@ -403,13 +460,13 @@ export function scanMathSegments(input: string): DocSegment[] {
 		}
 
 		// Check :math:`...` before inline code spans
-		const rstInline = tryMatchRstInlineMath(input, i);
+		const rstInline = tryMatchRstInlineMath(input, i, exhausted);
 		if (rstInline) {
 			pushMath(rstInline, false, 'inline-rst');
 			continue;
 		}
 
-		const inlineCodeEnd = tryMatchInlineCode(input, i);
+		const inlineCodeEnd = tryMatchInlineCode(input, i, exhausted);
 		if (inlineCodeEnd !== -1) {
 			i = inlineCodeEnd;
 			continue;
@@ -422,32 +479,32 @@ export function scanMathSegments(input: string): DocSegment[] {
 			continue;
 		}
 
-		const displayDollar = tryMatchDelimited(input, i, '$$', '$$', true);
+		const displayDollar = tryMatchDelimited(input, i, '$$', '$$', true, exhausted);
 		if (displayDollar) {
 			pushMath(displayDollar, true, 'display-dollar');
 			continue;
 		}
 
-		const displayBracket = tryMatchDelimited(input, i, '\\[', '\\]', true);
+		const displayBracket = tryMatchDelimited(input, i, '\\[', '\\]', true, exhausted);
 		if (displayBracket) {
 			pushMath(displayBracket, true, 'display-bracket');
 			continue;
 		}
 
-		const envMatch = tryMatchStandaloneEnv(input, i);
+		const envMatch = tryMatchStandaloneEnv(input, i, exhausted);
 		if (envMatch) {
 			pushMath(envMatch, true, 'display-env');
 			continue;
 		}
 
 		// 3. Inline math
-		const inlineParen = tryMatchDelimited(input, i, '\\(', '\\)', false);
+		const inlineParen = tryMatchDelimited(input, i, '\\(', '\\)', false, exhausted);
 		if (inlineParen) {
 			pushMath(inlineParen, false, 'inline-paren');
 			continue;
 		}
 
-		const inlineDollar = tryMatchInlineDollar(input, i);
+		const inlineDollar = tryMatchInlineDollar(input, i, exhausted);
 		if (inlineDollar) {
 			pushMath(inlineDollar, false, 'inline-dollar');
 			continue;

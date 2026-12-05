@@ -108,10 +108,57 @@ suite('mathScanner', () => {
 		assert.strictEqual(containsMath('Valid numeric math $1 + 2 = 3$.'), true);
 	});
 
+	test('does not let currency $ bleed across list items or into inline code spans', () => {
+		const input = [
+			'Protected regions:',
+			'- Currency: Costs between $10 and $20 per month, or \\$50 flat.',
+			'- Inline code: `$x^2$`',
+			'- Doctest:',
+			'  >>> f(1.0)  # "$y^2$"',
+			'  1.0',
+		].join('\n');
+
+		assert.strictEqual(containsMath(input), false);
+		assert.strictEqual(containsMath('Costs $20; inline code `$x^2$` stays raw.'), false);
+		assert.strictEqual(
+			mathOnly('Costs $20; inline code `$x^2$` and real $a + b$.').map((m) => m.latex).join(','),
+			'a + b'
+		);
+	});
+
 	test('preserves surrounding text losslessly', () => {
 		const input = 'Before $x$ middle \\(y\\) after.';
 		const segments = scanMathSegments(input);
 		const reconstructed = segments.map((s) => (s.type === 'text' ? s.value : s.raw)).join('');
 		assert.strictEqual(reconstructed, input);
+	});
+
+	test('skips scanning oversized inputs above 64 KB safely', () => {
+		const huge = 'a'.repeat(70_000) + ' $x^2$';
+		const segments = scanMathSegments(huge);
+		assert.strictEqual(segments.length, 1);
+		assert.strictEqual(segments[0].type, 'text');
+		assert.strictEqual(segments[0].value, huge);
+		assert.strictEqual(containsMath(huge), false);
+	});
+
+	test('handles adversarial unmatched delimiters in linear time', () => {
+		const inputs = [
+			'$a '.repeat(5000),
+			'$$ '.repeat(2000),
+			'\\( '.repeat(2000),
+			'\\[ '.repeat(2000),
+			'\\begin{align} '.repeat(1000),
+			'` '.repeat(5000),
+		];
+
+		const start = performance.now();
+		for (const input of inputs) {
+			const segments = scanMathSegments(input);
+			const reconstructed = segments.map((s) => (s.type === 'text' ? s.value : s.raw)).join('');
+			assert.strictEqual(reconstructed, input);
+		}
+		const elapsedMs = performance.now() - start;
+		assert.ok(elapsedMs < 500, `Expected linear-time scanning (<500ms), took ${elapsedMs.toFixed(1)}ms`);
 	});
 });

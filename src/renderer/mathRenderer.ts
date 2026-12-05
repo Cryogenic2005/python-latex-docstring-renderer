@@ -5,7 +5,6 @@ import 'mathjax-full/js/input/tex/ams/AmsConfiguration.js';
 import 'mathjax-full/js/input/tex/base/BaseConfiguration.js';
 import 'mathjax-full/js/input/tex/boldsymbol/BoldsymbolConfiguration.js';
 import 'mathjax-full/js/input/tex/mathtools/MathtoolsConfiguration.js';
-import 'mathjax-full/js/input/tex/newcommand/NewcommandConfiguration.js';
 import { mathjax } from 'mathjax-full/js/mathjax.js';
 import { SVG } from 'mathjax-full/js/output/svg.js';
 
@@ -13,9 +12,58 @@ import { LruCache } from '../cache/lruCache.js';
 import type { RenderResult, RenderStyle } from '../types.js';
 
 const MAX_EXPRESSION_LENGTH = 4096;
+const MAX_MACROS = 256;
+const MAX_BUFFER = 4096;
+const MAX_SVG_LENGTH = 512 * 1024;
+const MAX_SVG_DIMENSION_PX = 4096;
 const DEFAULT_CACHE_SIZE = 256;
 const BASE_EX_IN_PX = 7.0;
-const SAFE_PACKAGES = ['base', 'ams', 'boldsymbol', 'newcommand', 'mathtools'];
+const SAFE_PACKAGES = ['base', 'ams', 'boldsymbol', 'mathtools'];
+
+const DISALLOWED_MACROS = new Set<string>([
+	'def',
+	'gdef',
+	'edef',
+	'xdef',
+	'let',
+	'newcommand',
+	'renewcommand',
+	'providecommand',
+	'newenvironment',
+	'renewenvironment',
+	'DeclarePairedDelimiter',
+	'DeclarePairedDelimiterX',
+	'DeclarePairedDelimiterXPP',
+	'DeclareMathOperator',
+	'newtagform',
+	'renewtagform',
+	'mathtoolsset',
+]);
+
+function containsDisallowedMacro(latex: string): boolean {
+	let i = 0;
+	while (i < latex.length) {
+		if (latex[i] !== '\\') {
+			i++;
+			continue;
+		}
+		let run = 0;
+		while (i + run < latex.length && latex[i + run] === '\\') {
+			run++;
+		}
+		i += run;
+		if (run % 2 === 1 && i < latex.length) {
+			const nameStart = i;
+			while (i < latex.length && /[a-zA-Z]/.test(latex[i])) {
+				i++;
+			}
+			if (i > nameStart && DISALLOWED_MACROS.has(latex.slice(nameStart, i))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
 
 function sanitizeColor(color: string, fallback: string): string {
 	const trimmed = color.trim();
@@ -25,15 +73,20 @@ function sanitizeColor(color: string, fallback: string): string {
 	return fallback;
 }
 
-function scaleExDimensions(svg: string, scale: number): string {
+function scaleExDimensions(svg: string, scale: number): { svg: string; exceeded: boolean } {
 	const factor = BASE_EX_IN_PX * Math.min(3.0, Math.max(0.5, scale));
-	return svg.replace(
+	let exceeded = false;
+	const scaled = svg.replace(
 		/\b(width|height)="([0-9.]+)ex"/g,
 		(_match, attr: string, value: string) => {
 			const px = Math.max(1, Number.parseFloat(value) * factor);
+			if (!Number.isFinite(px) || px > MAX_SVG_DIMENSION_PX) {
+				exceeded = true;
+			}
 			return `${attr}="${px.toFixed(1)}px"`;
 		}
 	);
+	return { svg: scaled, exceeded };
 }
 
 interface MathJaxPipeline {
@@ -55,22 +108,24 @@ export class MathRenderer {
 		const adaptor = liteAdaptor();
 		RegisterHTMLHandler(adaptor);
 
-		const tex = new TeX({
-			packages: SAFE_PACKAGES,
-			formatError(_jax: unknown, err: Error): never {
-				throw err;
-			},
-		});
 		const svg = new SVG({
 			fontCache: 'none',
-		});
-		const htmlDoc = mathjax.document('', {
-			InputJax: tex,
-			OutputJax: svg,
 		});
 
 		this.pipeline = {
 			convert(latex: string, display: boolean): string {
+				const tex = new TeX({
+					packages: SAFE_PACKAGES,
+					maxMacros: MAX_MACROS,
+					maxBuffer: MAX_BUFFER,
+					formatError(_jax: unknown, err: Error): never {
+						throw err;
+					},
+				});
+				const htmlDoc = mathjax.document('', {
+					InputJax: tex,
+					OutputJax: svg,
+				});
 				const node = htmlDoc.convert(latex, { display });
 				return adaptor.innerHTML(node);
 			},
@@ -85,6 +140,9 @@ export class MathRenderer {
 		}
 		if (trimmed.length > MAX_EXPRESSION_LENGTH) {
 			return { ok: false, raw: latex, error: 'LaTeX expression exceeds maximum length' };
+		}
+		if (containsDisallowedMacro(trimmed)) {
+			return { ok: false, raw: latex, error: 'Disallowed LaTeX macro' };
 		}
 
 		const fg = sanitizeColor(style.foregroundColor, '#d4d4d4');
@@ -109,8 +167,28 @@ export class MathRenderer {
 				return errResult;
 			}
 
+			if (rawSvg.length > MAX_SVG_LENGTH) {
+				const errResult: RenderResult = {
+					ok: false,
+					raw: latex,
+					error: 'Rendered SVG exceeds maximum size',
+				};
+				this.cache.set(cacheKey, errResult);
+				return errResult;
+			}
+
 			let styledSvg = rawSvg.replace(/currentColor/g, fg);
-			styledSvg = scaleExDimensions(styledSvg, scale);
+			const scaled = scaleExDimensions(styledSvg, scale);
+			if (scaled.exceeded) {
+				const errResult: RenderResult = {
+					ok: false,
+					raw: latex,
+					error: 'Rendered SVG exceeds maximum dimensions',
+				};
+				this.cache.set(cacheKey, errResult);
+				return errResult;
+			}
+			styledSvg = scaled.svg;
 
 			if (bg.length > 0) {
 				styledSvg = styledSvg.replace(

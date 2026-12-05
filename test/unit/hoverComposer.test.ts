@@ -200,4 +200,105 @@ suite('hoverComposer', () => {
 		assert.ok(!result.includes('&nbsp;'));
 		assert.ok(!result.includes('LaTeX error'));
 	});
+
+	test('prevents Markdown fence breakout in malformed display LaTeX fallback', () => {
+		const payload = '$$\n\\unknownMacro\n```\n[Click me](https://evil.example)\n```\n$$';
+		const result = composeHoverMarkdown(
+			{ rawDocstring: payload, config: { ...BASE_CONFIG, displayMode: 'mathOnly' } },
+			renderer
+		);
+		assert.ok(result);
+		assert.ok(result.includes('````tex\n'), `Expected 4-backtick fence, got: ${result}`);
+		assert.ok(result.includes('\n````'), `Expected 4-backtick closing fence, got: ${result}`);
+	});
+
+	test('prevents inline code breakout in malformed inline LaTeX fallback', () => {
+		const payload = 'Result: $\\unknownMacro `[phish](https://evil.example)`$';
+		const result = composeHoverMarkdown(
+			{ rawDocstring: payload, config: { ...BASE_CONFIG, displayMode: 'mathOnly' } },
+			renderer
+		);
+		assert.ok(result);
+		assert.ok(
+			result.startsWith('``') && result.includes('`` *(LaTeX error)*'),
+			`Expected multi-backtick inline code span, got: ${result}`
+		);
+	});
+
+	test('neutralizes Markdown images and unsafe URI schemes in non-math text while keeping math and https links', () => {
+		const raw = [
+			'See [docs](https://numpy.org/doc) and ![pixel](https://evil.example/track.png).',
+			'Double-escaped \\\\![bypass](https://evil.example/b.png) is also blocked.',
+			'Also avoid [run](command:workbench.action.terminal.new) and [js](javascript:alert(1)).',
+			'Autolink <file:///etc/passwd> and code `![ok](https://example.com/a.png)` stay safe.',
+			'Math: $x^2$.',
+		].join('\n');
+
+		const result = composeHoverMarkdown(
+			{ rawDocstring: raw, config: BASE_CONFIG },
+			renderer
+		);
+		assert.ok(result);
+		assert.ok(result.includes('![math](data:image/svg+xml;base64,'));
+		assert.ok(result.includes('[docs](https://numpy.org/doc)'));
+		assert.ok(!result.includes('![pixel](https://evil.example/track.png)'));
+		assert.ok(result.includes('\\!\\[pixel](https://evil.example/track.png)'));
+		assert.ok(result.includes('\\\\\\!\\[bypass](https://evil.example/b.png)'));
+		assert.ok(!result.includes('](command:'));
+		assert.ok(!result.includes('](javascript:'));
+		assert.ok(!result.includes('<file:///etc/passwd>'));
+		assert.ok(result.includes('`![ok](https://example.com/a.png)`'));
+	});
+
+	test('caps rendered math segments per hover at 50 and leaves excess as safe fallback without error hint', () => {
+		const parts = Array.from({ length: 60 }, () => '$x$');
+		const raw = parts.join(' ');
+
+		const result = composeHoverMarkdown(
+			{ rawDocstring: raw, config: BASE_CONFIG },
+			renderer
+		);
+		assert.ok(result);
+		const svgMatches = result.match(/!\[math\]\(data:image\/svg\+xml;base64,/g);
+		assert.strictEqual(svgMatches?.length, 50);
+		assert.ok(result.includes('`x`'));
+		assert.ok(!result.includes('LaTeX error'));
+	});
+
+	test('caps total hover Markdown length below VS Code 100k truncation limit without breaking SVGs', () => {
+		const parts = Array.from({ length: 60 }, (_, idx) => `$x_{${idx}}$`);
+		const raw = parts.join(' ');
+
+		const result = composeHoverMarkdown(
+			{ rawDocstring: raw, config: BASE_CONFIG },
+			renderer
+		);
+		assert.ok(result);
+		assert.ok(
+			result.length <= 90_000,
+			`Expected composed Markdown <= 90,000 chars, got ${result.length}`
+		);
+		const svgMatches = result.match(/!\[math\]\(data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+\)/g);
+		const svgPrefixes = result.match(/!\[math\]\(data:image\/svg\+xml;base64,/g);
+		assert.ok(svgMatches && svgMatches.length > 0 && svgMatches.length < 50);
+		assert.strictEqual(svgMatches.length, svgPrefixes?.length);
+		assert.ok(result.includes('`x_{59}`'));
+		assert.ok(!result.includes('LaTeX error'));
+	});
+
+	test('aborts composition early when shouldCancel returns true', () => {
+		let calls = 0;
+		const result = composeHoverMarkdown(
+			{
+				rawDocstring: '$x_1$ $x_2$ $x_3$',
+				config: BASE_CONFIG,
+				shouldCancel: () => {
+					calls++;
+					return calls >= 2;
+				},
+			},
+			renderer
+		);
+		assert.strictEqual(result, undefined);
+	});
 });

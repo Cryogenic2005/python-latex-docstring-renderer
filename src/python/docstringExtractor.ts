@@ -10,19 +10,28 @@ interface ParsedStringLiteral {
 	readonly isRaw: boolean;
 }
 
-function getLineStartOffsets(source: string): number[] {
-	const offsets = [0];
-	for (let i = 0; i < source.length; i++) {
-		if (source[i] === '\n') {
-			offsets.push(i + 1);
-		}
+const MAX_SCAN_WINDOW = 65_536;
+
+function findLineStartOffset(source: string, targetLine: number): number {
+	if (targetLine < 0) {
+		return -1;
 	}
-	return offsets;
+	let line = 0;
+	let offset = 0;
+	while (line < targetLine) {
+		const nl = source.indexOf('\n', offset);
+		if (nl === -1) {
+			return -1;
+		}
+		offset = nl + 1;
+		line++;
+	}
+	return offset;
 }
 
-function skipWhitespaceAndComments(source: string, index: number): number {
+function skipWhitespaceAndComments(source: string, index: number, limit: number): number {
 	let i = index;
-	while (i < source.length) {
+	while (i < limit) {
 		const ch = source[i];
 		if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
 			i++;
@@ -30,7 +39,7 @@ function skipWhitespaceAndComments(source: string, index: number): number {
 		}
 		if (ch === '#') {
 			const nl = source.indexOf('\n', i);
-			i = nl === -1 ? source.length : nl + 1;
+			i = nl === -1 || nl >= limit ? limit : nl + 1;
 			continue;
 		}
 		break;
@@ -38,24 +47,31 @@ function skipWhitespaceAndComments(source: string, index: number): number {
 	return i;
 }
 
-function parseStringLiteralAt(source: string, start: number): ParsedStringLiteral | undefined {
+function parseStringLiteralAt(
+	source: string,
+	start: number,
+	limit: number
+): ParsedStringLiteral | undefined {
 	let i = start;
 	let prefix = '';
-	while (i < source.length && prefix.length < 2 && /[rRuUbBfF]/.test(source[i])) {
+	while (i < limit && prefix.length < 2 && /[rRuUbBfF]/.test(source[i])) {
 		prefix += source[i];
 		i++;
+	}
+	if (i >= limit) {
+		return undefined;
 	}
 	const quoteChar = source[i];
 	if (quoteChar !== '"' && quoteChar !== "'") {
 		return undefined;
 	}
-	const isTriple = source.startsWith(quoteChar.repeat(3), i);
+	const isTriple = i + 3 <= limit && source.startsWith(quoteChar.repeat(3), i);
 	const quote = isTriple ? quoteChar.repeat(3) : quoteChar;
 	const contentStart = i + quote.length;
 	const isRaw = /[rR]/.test(prefix);
 
 	let pos = contentStart;
-	while (pos < source.length) {
+	while (pos < limit) {
 		if (source[pos] === '\\') {
 			pos += 2;
 			continue;
@@ -63,7 +79,7 @@ function parseStringLiteralAt(source: string, start: number): ParsedStringLitera
 		if (!isTriple && source[pos] === '\n') {
 			return undefined;
 		}
-		if (source.startsWith(quote, pos)) {
+		if (pos + quote.length <= limit && source.startsWith(quote, pos)) {
 			const content = source.slice(contentStart, pos);
 			return {
 				start,
@@ -111,19 +127,19 @@ function dedentDocstring(raw: string): string {
 	return normalized.join('\n');
 }
 
-function findHeaderColon(source: string, start: number): number {
+function findHeaderColon(source: string, start: number, limit: number): number {
 	let i = start;
 	let depth = 0;
 
-	while (i < source.length) {
+	while (i < limit) {
 		const ch = source[i];
 		if (ch === '#') {
 			const nl = source.indexOf('\n', i);
-			i = nl === -1 ? source.length : nl + 1;
+			i = nl === -1 || nl >= limit ? limit : nl + 1;
 			continue;
 		}
 		if (ch === '"' || ch === "'") {
-			const parsed = parseStringLiteralAt(source, i);
+			const parsed = parseStringLiteralAt(source, i, limit);
 			if (parsed) {
 				i = parsed.end;
 				continue;
@@ -141,22 +157,22 @@ function findHeaderColon(source: string, start: number): number {
 	return -1;
 }
 
-function skipDecorator(source: string, start: number): number {
+function skipDecorator(source: string, start: number, limit: number): number {
 	let i = start;
 	let depth = 0;
 
-	while (i < source.length) {
+	while (i < limit) {
 		const ch = source[i];
 		if (ch === '#') {
 			const nl = source.indexOf('\n', i);
-			i = nl === -1 ? source.length : nl;
+			i = nl === -1 || nl >= limit ? limit : nl;
 			if (depth === 0) {
-				return i < source.length ? i + 1 : i;
+				return i < limit ? i + 1 : i;
 			}
 			continue;
 		}
 		if (ch === '"' || ch === "'") {
-			const parsed = parseStringLiteralAt(source, i);
+			const parsed = parseStringLiteralAt(source, i, limit);
 			if (parsed) {
 				i = parsed.end;
 				continue;
@@ -171,35 +187,36 @@ function skipDecorator(source: string, start: number): number {
 		}
 		i++;
 	}
-	return source.length;
+	return limit;
 }
 
 export function extractDocstringAtDefinition(
 	source: string,
 	definitionLine: number
 ): ExtractedDocstring | undefined {
-	const offsets = getLineStartOffsets(source);
-	if (definitionLine < 0 || definitionLine >= offsets.length) {
+	const lineOffset = findLineStartOffset(source, definitionLine);
+	if (lineOffset === -1) {
 		return undefined;
 	}
 
-	let pos = skipWhitespaceAndComments(source, offsets[definitionLine]);
+	const limit = Math.min(source.length, lineOffset + MAX_SCAN_WINDOW);
+	let pos = skipWhitespaceAndComments(source, lineOffset, limit);
 
 	// Skip decorators if definition points to a decorator line
-	while (pos < source.length && source[pos] === '@') {
-		pos = skipWhitespaceAndComments(source, skipDecorator(source, pos));
+	while (pos < limit && source[pos] === '@') {
+		pos = skipWhitespaceAndComments(source, skipDecorator(source, pos, limit), limit);
 	}
 
 	const startsDefOrClass =
-		/^(?:async\s+def|def|class)\b/.test(source.slice(pos, pos + 20));
+		/^(?:async\s+def|def|class)\b/.test(source.slice(pos, Math.min(limit, pos + 20)));
 
 	if (startsDefOrClass) {
-		const colonIdx = findHeaderColon(source, pos);
+		const colonIdx = findHeaderColon(source, pos, limit);
 		if (colonIdx === -1) {
 			return undefined;
 		}
-		const bodyStart = skipWhitespaceAndComments(source, colonIdx + 1);
-		const literal = parseStringLiteralAt(source, bodyStart);
+		const bodyStart = skipWhitespaceAndComments(source, colonIdx + 1, limit);
+		const literal = parseStringLiteralAt(source, bodyStart, limit);
 		if (!literal) {
 			return undefined;
 		}
@@ -211,7 +228,7 @@ export function extractDocstringAtDefinition(
 
 	// Module-level docstring at line 0
 	if (definitionLine === 0) {
-		const literal = parseStringLiteralAt(source, pos);
+		const literal = parseStringLiteralAt(source, pos, limit);
 		if (literal) {
 			return {
 				text: dedentDocstring(literal.content),

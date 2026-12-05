@@ -1,9 +1,15 @@
 import * as vscode from 'vscode';
 import { composeHoverMarkdown } from '../composer/hoverComposer.js';
-import { containsMath } from '../parser/mathScanner.js';
 import { extractDocstringAtDefinition } from '../python/docstringExtractor.js';
 import type { MathRenderer } from '../renderer/mathRenderer.js';
 import { getExtensionConfig } from './themeAndConfig.js';
+
+function createSafeMarkdownString(value: string): vscode.MarkdownString {
+	const md = new vscode.MarkdownString(value);
+	md.isTrusted = false;
+	md.supportHtml = false;
+	return md;
+}
 
 function extractHoverMarkdownText(hovers: readonly vscode.Hover[]): string | undefined {
 	const parts: string[] = [];
@@ -57,18 +63,23 @@ export class PythonLatexHoverProvider implements vscode.HoverProvider {
 		}
 
 		this.inFlight.add(guardKey);
+		const shouldCancel = () => token.isCancellationRequested;
 		try {
 			const rawDocstring = await this.fetchRawDocstring(document, position);
 			if (token.isCancellationRequested) {
 				return undefined;
 			}
 
-			if (rawDocstring && containsMath(rawDocstring)) {
-				const rendered = composeHoverMarkdown({ rawDocstring, config }, this.renderer);
+			if (rawDocstring) {
+				const rendered = composeHoverMarkdown(
+					{ rawDocstring, config, shouldCancel },
+					this.renderer
+				);
+				if (token.isCancellationRequested) {
+					return undefined;
+				}
 				if (rendered) {
-					const md = new vscode.MarkdownString(rendered);
-					md.isTrusted = false;
-					return new vscode.Hover(md);
+					return new vscode.Hover(createSafeMarkdownString(rendered));
 				}
 			}
 
@@ -79,16 +90,14 @@ export class PythonLatexHoverProvider implements vscode.HoverProvider {
 
 			const pylanceMarkdown = hovers ? extractHoverMarkdownText(hovers) : undefined;
 			const rendered = composeHoverMarkdown(
-				{ pylanceMarkdown, rawDocstring, config },
+				{ pylanceMarkdown, rawDocstring, config, shouldCancel },
 				this.renderer
 			);
-			if (!rendered) {
+			if (!rendered || token.isCancellationRequested) {
 				return undefined;
 			}
 
-			const md = new vscode.MarkdownString(rendered);
-			md.isTrusted = false;
-			return new vscode.Hover(md);
+			return new vscode.Hover(createSafeMarkdownString(rendered));
 		} finally {
 			this.inFlight.delete(guardKey);
 		}

@@ -94,4 +94,23 @@ suite('docstringExtractor', () => {
 		assert.ok(doc);
 		assert.strictEqual(doc.text, '$$\nF = ma\n$$');
 	});
+
+	test('extracts docstring from top of large source file without excessive work', () => {
+		const header = 'def small(x):\n    r"""Value $x^2$."""\n    return x\n';
+		const padding = 'x = 1\n'.repeat(100_000);
+		const src = header + padding;
+
+		const start = performance.now();
+		const doc = extractDocstringAtDefinition(src, 0);
+		const elapsedMs = performance.now() - start;
+
+		assert.ok(doc);
+		assert.strictEqual(doc.text, 'Value $x^2$.');
+		assert.ok(elapsedMs < 200, `Expected fast extraction (<200ms), took ${elapsedMs.toFixed(1)}ms`);
+	});
+
+	test('returns undefined safely on oversized or unclosed docstring beyond scan window', () => {
+		const src = 'def huge():\n    """' + 'a'.repeat(80_000) + '"""\n    pass\n';
+		assert.strictEqual(extractDocstringAtDefinition(src, 0), undefined);
+	});
 });
