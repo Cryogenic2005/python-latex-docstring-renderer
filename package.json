@@ -3,12 +3,32 @@
   "publisher": "cryogenic",
   "displayName": "Python LaTeX Docstring Renderer",
   "description": "Renders LaTeX for Python docstrings in hover tooltips",
-  "version": "0.0.1",
+  "version": "0.0.2",
+  "license": "MIT",
+  "homepage": "https://github.com/Cryogenic2005/python-latex-docstring-renderer#readme",
+  "bugs": {
+    "url": "https://github.com/Cryogenic2005/python-latex-docstring-renderer/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Cryogenic2005/python-latex-docstring-renderer.git"
+  },
   "engines": {
-    "vscode": "^1.146.0"
+    "vscode": "^1.80.0"
   },
   "categories": [
+    "Visualization",
     "Other"
+  ],
+  "keywords": [
+    "python",
+    "latex",
+    "math",
+    "docstring",
+    "hover",
+    "mathjax",
+    "pylance",
+    "intellisense"
   ],
   "activationEvents": [
     "onLanguage:python"
@@ -29,8 +49,12 @@
             "full",
             "mathOnly"
           ],
+          "enumDescriptions": [
+            "Show the full docstring with LaTeX math rendered in-place.",
+            "Show only the rendered LaTeX math expressions."
+          ],
           "default": "full",
-          "description": "Display the full formatted docstring with math rendered in-place ('full') or only the rendered math expressions ('mathOnly')."
+          "description": "Display the full docstring with math rendered in-place ('full') or only the rendered math expressions ('mathOnly')."
         },
         "pythonLatexDocstring.foregroundColor": {
           "type": "string",
@@ -58,12 +82,13 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run package",
+    "vscode:prepublish": "npm run build:prod",
     "compile": "npm run check-types && npm run lint && node esbuild.js",
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
-    "package": "npm run check-types && npm run lint && node esbuild.js --production",
+    "build:prod": "npm run check-types && npm run lint && node esbuild.js --production",
+    "package": "vsce package",
     "compile-tests": "tsc -p . --outDir out",
     "watch-tests": "tsc -p . -w --outDir out",
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
@@ -76,16 +101,17 @@
     "mathjax-full": "^3.2.2"
   },
   "devDependencies": {
-    "@types/vscode": "^1.146.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "24.x",
-    "typescript-eslint": "^8.61.1",
-    "eslint": "^10.5.0",
+    "@types/vscode": "^1.80.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
     "npm-run-all": "^4.1.5",
     "typescript": "^6.0.3",
-    "@vscode/test-cli": "^0.0.15",
-    "@vscode/test-electron": "^3.0.0"
+    "typescript-eslint": "^8.61.1"
   },
   "overrides": {
     "diff": "^8.0.4",

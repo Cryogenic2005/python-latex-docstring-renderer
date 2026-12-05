@@ -6,7 +6,7 @@ A lightweight VS Code extension that renders LaTeX mathematical expressions dire
 
 - **Inline Math:** `$...$`, `\(...\)`, and Sphinx/reStructuredText ``:math:`...` ``.
 - **Display Math:** `$$...$$`, `\[...\]`, Sphinx/reStructuredText `.. math::` blocks, and standalone LaTeX environments (`matrix`, `bmatrix`, `pmatrix`, `vmatrix`, `align`, `align*`, `aligned`, `cases`, `equation`, `gather`, etc.).
-- **Pylance Integration:** Reuses Pylance's formatted Google, NumPy, and reStructuredText Markdown while using Go-to-Definition to recover exact raw LaTeX when needed.
+- **Language Server Integration:** Extracts exact raw LaTeX from Python docstrings via Go-to-Definition (falling back to existing hover Markdown from Pylance or other Python language servers when needed) without replacing type signatures or documentation.
 - **Unobtrusive:** Returns no extra hover content when a docstring contains no LaTeX, and skips inline code spans, fenced code blocks, doctests (`>>>`), and currency heuristics (`$10`–`$20`).
 - **Theme-Aware SVGs:** Renders crisp, self-contained SVGs via lazy-loaded MathJax (`mathjax-full`) using VS Code's default hover text color on a transparent background.
 - **Graceful Fallback:** Malformed or unsupported LaTeX falls back to raw code formatting without breaking valid expressions in the same docstring.
