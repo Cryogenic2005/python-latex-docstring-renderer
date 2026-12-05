@@ -1,5 +1,6 @@
 {
   "name": "python-latex-docstring-renderer",
+  "publisher": "cryogenic",
   "displayName": "Python LaTeX Docstring Renderer",
   "description": "Renders LaTeX for Python docstrings in hover tooltips",
   "version": "0.0.1",

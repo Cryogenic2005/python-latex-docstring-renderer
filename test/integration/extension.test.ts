@@ -13,6 +13,10 @@ suite('Extension Integration Suite', () => {
 		});
 		await vscode.window.showTextDocument(doc);
 
+		const ext = vscode.extensions.getExtension('cryogenic.python-latex-docstring-renderer');
+		assert.ok(ext, 'Extension not found in test host');
+		await ext.activate();
+
 		const hovers = await vscode.commands.executeCommand<vscode.Hover[]>(
 			'vscode.executeHoverProvider',
 			doc.uri,
@@ -41,6 +45,10 @@ suite('Extension Integration Suite', () => {
 			].join('\n'),
 		});
 		await vscode.window.showTextDocument(doc);
+
+		const ext = vscode.extensions.getExtension('cryogenic.python-latex-docstring-renderer');
+		assert.ok(ext, 'Extension not found in test host');
+		await ext.activate();
 
 		const hovers = await vscode.commands.executeCommand<vscode.Hover[]>(
 			'vscode.executeHoverProvider',
