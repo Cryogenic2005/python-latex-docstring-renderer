@@ -74,4 +74,24 @@ suite('docstringExtractor', () => {
 
 		assert.strictEqual(extractDocstringAtDefinition(src, 0), undefined);
 	});
+
+	test('skips multi-line decorators above function definition', () => {
+		const src = [
+			'@my_decorator(',
+			'    arg1=1,',
+			'    arg2="hello",',
+			')',
+			'def compute(x):',
+			'    r"""',
+			'    $$',
+			'    F = ma',
+			'    $$',
+			'    """',
+			'    return x',
+		].join('\n');
+
+		const doc = extractDocstringAtDefinition(src, 0);
+		assert.ok(doc);
+		assert.strictEqual(doc.text, '$$\nF = ma\n$$');
+	});
 });

@@ -36,14 +36,23 @@ function unescapePylanceMathDelimiters(markdown: string): string {
 				return part;
 			}
 			return part
-				.replace(/\\\\\(/g, '\\(')
-				.replace(/\\\\\)/g, '\\)')
-				.replace(/\\\\\[/g, '\\[')
-				.replace(/\\\\\]/g, '\\]')
-				.replace(/\\\\begin\{/g, '\\begin{')
-				.replace(/\\\\end\{/g, '\\end{');
+				.replace(/\\{2,}\(/g, '\\(')
+				.replace(/\\{2,}\)/g, '\\)')
+				.replace(/\\{2,}\[/g, '\\[')
+				.replace(/\\{2,}\]/g, '\\]')
+				.replace(/\\{2,}begin\{/g, '\\begin{')
+				.replace(/\\{2,}end\{/g, '\\end{');
 		})
 		.join('');
+}
+
+function sanitizePylanceMathLatex(latex: string): string {
+	return latex
+		.replace(/&nbsp;/g, ' ')
+		.replace(/&lt;/g, '<')
+		.replace(/&gt;/g, '>')
+		.replace(/&amp;/g, '&')
+		.trim();
 }
 
 function formatFallback(segment: MathSegment, showErrorHint: boolean): string {
@@ -70,48 +79,38 @@ function renderSegment(
 	return `![math](${result.dataUri})`;
 }
 
-function selectAndReconcileSegments(
+function selectSegments(
 	pylanceMarkdown?: string,
 	rawDocstring?: string
 ): DocSegment[] {
-	const cleanedPylance = pylanceMarkdown
-		? unescapePylanceMathDelimiters(stripPylanceSignature(pylanceMarkdown))
-		: '';
-	const pylanceSegments = cleanedPylance.length > 0 ? scanMathSegments(cleanedPylance) : [];
-	const pylanceMathCount = pylanceSegments.filter((s) => s.type === 'math').length;
-
-	const rawSegments = rawDocstring ? scanMathSegments(rawDocstring) : [];
-	const rawMathSegments = rawSegments.filter((s): s is MathSegment => s.type === 'math');
-
-	if (pylanceMathCount === 0) {
-		return rawMathSegments.length > 0 ? rawSegments : [];
+	if (rawDocstring) {
+		const rawSegments = scanMathSegments(rawDocstring);
+		if (rawSegments.some((s) => s.type === 'math')) {
+			return rawSegments;
+		}
 	}
 
-	// If Pylance and raw docstring have the exact same math segment count,
-	// substitute exact raw LaTeX payloads to undo any Pylance backslash/underscore escaping.
-	if (rawMathSegments.length === pylanceMathCount) {
-		let mathIdx = 0;
-		return pylanceSegments.map((seg) => {
-			if (seg.type !== 'math') {
-				return seg;
-			}
-			const rawMath = rawMathSegments[mathIdx++];
-			return {
-				...seg,
-				latex: rawMath.latex,
-				display: rawMath.display,
-			};
-		});
+	if (!pylanceMarkdown) {
+		return [];
 	}
 
-	return pylanceSegments;
+	const cleanedPylance = unescapePylanceMathDelimiters(stripPylanceSignature(pylanceMarkdown));
+	if (cleanedPylance.length === 0) {
+		return [];
+	}
+
+	return scanMathSegments(cleanedPylance).map((seg) =>
+		seg.type === 'math'
+			? { ...seg, latex: sanitizePylanceMathLatex(seg.latex) }
+			: seg
+	);
 }
 
 export function composeHoverMarkdown(
 	input: ComposeInput,
 	renderer: MathRenderer
 ): string | undefined {
-	const segments = selectAndReconcileSegments(input.pylanceMarkdown, input.rawDocstring);
+	const segments = selectSegments(input.pylanceMarkdown, input.rawDocstring);
 	const mathSegments = segments.filter((s): s is MathSegment => s.type === 'math');
 	if (mathSegments.length === 0) {
 		return undefined;

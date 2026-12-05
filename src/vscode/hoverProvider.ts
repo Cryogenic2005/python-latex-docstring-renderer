@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { composeHoverMarkdown } from '../composer/hoverComposer.js';
+import { containsMath } from '../parser/mathScanner.js';
 import { extractDocstringAtDefinition } from '../python/docstringExtractor.js';
 import type { MathRenderer } from '../renderer/mathRenderer.js';
 import { getExtensionConfig } from './themeAndConfig.js';
@@ -57,11 +58,21 @@ export class PythonLatexHoverProvider implements vscode.HoverProvider {
 
 		this.inFlight.add(guardKey);
 		try {
-			const [hovers, rawDocstring] = await Promise.all([
-				this.fetchExistingHovers(document.uri, position),
-				this.fetchRawDocstring(document, position),
-			]);
+			const rawDocstring = await this.fetchRawDocstring(document, position);
+			if (token.isCancellationRequested) {
+				return undefined;
+			}
 
+			if (rawDocstring && containsMath(rawDocstring)) {
+				const rendered = composeHoverMarkdown({ rawDocstring, config }, this.renderer);
+				if (rendered) {
+					const md = new vscode.MarkdownString(rendered);
+					md.isTrusted = false;
+					return new vscode.Hover(md);
+				}
+			}
+
+			const hovers = await this.fetchExistingHovers(document.uri, position);
 			if (token.isCancellationRequested) {
 				return undefined;
 			}
@@ -108,21 +119,22 @@ export class PythonLatexHoverProvider implements vscode.HoverProvider {
 			>('vscode.executeDefinitionProvider', document.uri, position);
 
 			if (definitions && definitions.length > 0) {
-				const first = definitions[0];
-				const targetUri = isLocationLink(first) ? first.targetUri : first.uri;
-				const targetLine = isLocationLink(first)
-					? first.targetRange.start.line
-					: first.range.start.line;
+				for (const def of definitions) {
+					const targetUri = isLocationLink(def) ? def.targetUri : def.uri;
+					const targetLine = isLocationLink(def)
+						? def.targetRange.start.line
+						: def.range.start.line;
 
-				const path = targetUri.path.toLowerCase();
-				if (path.endsWith('.py') || path.endsWith('.pyi') || targetUri.toString() === document.uri.toString()) {
-					const targetDoc =
-						targetUri.toString() === document.uri.toString()
-							? document
-							: await vscode.workspace.openTextDocument(targetUri);
-					const extracted = extractDocstringAtDefinition(targetDoc.getText(), targetLine);
-					if (extracted) {
-						return extracted.text;
+					const path = targetUri.path.toLowerCase();
+					if (path.endsWith('.py') || path.endsWith('.pyi') || targetUri.toString() === document.uri.toString()) {
+						const targetDoc =
+							targetUri.toString() === document.uri.toString()
+								? document
+								: await vscode.workspace.openTextDocument(targetUri);
+						const extracted = extractDocstringAtDefinition(targetDoc.getText(), targetLine);
+						if (extracted) {
+							return extracted.text;
+						}
 					}
 				}
 			}

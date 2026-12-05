@@ -141,6 +141,39 @@ function findHeaderColon(source: string, start: number): number {
 	return -1;
 }
 
+function skipDecorator(source: string, start: number): number {
+	let i = start;
+	let depth = 0;
+
+	while (i < source.length) {
+		const ch = source[i];
+		if (ch === '#') {
+			const nl = source.indexOf('\n', i);
+			i = nl === -1 ? source.length : nl;
+			if (depth === 0) {
+				return i < source.length ? i + 1 : i;
+			}
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			const parsed = parseStringLiteralAt(source, i);
+			if (parsed) {
+				i = parsed.end;
+				continue;
+			}
+		}
+		if (ch === '(' || ch === '[' || ch === '{') {
+			depth++;
+		} else if (ch === ')' || ch === ']' || ch === '}') {
+			depth = Math.max(0, depth - 1);
+		} else if (ch === '\n' && depth === 0) {
+			return i + 1;
+		}
+		i++;
+	}
+	return source.length;
+}
+
 export function extractDocstringAtDefinition(
 	source: string,
 	definitionLine: number
@@ -154,11 +187,7 @@ export function extractDocstringAtDefinition(
 
 	// Skip decorators if definition points to a decorator line
 	while (pos < source.length && source[pos] === '@') {
-		const nl = source.indexOf('\n', pos);
-		if (nl === -1) {
-			return undefined;
-		}
-		pos = skipWhitespaceAndComments(source, nl + 1);
+		pos = skipWhitespaceAndComments(source, skipDecorator(source, pos));
 	}
 
 	const startsDefOrClass =
