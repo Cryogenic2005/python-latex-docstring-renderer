@@ -3,7 +3,7 @@
   "publisher": "cryogenic",
   "displayName": "Python LaTeX Docstring Renderer",
   "description": "Renders LaTeX for Python docstrings in hover tooltips",
-  "version": "0.0.2",
+  "version": "1.0.0",
   "license": "MIT",
   "homepage": "https://github.com/Cryogenic2005/python-latex-docstring-renderer#readme",
   "bugs": {
