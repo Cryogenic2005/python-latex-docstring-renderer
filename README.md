@@ -23,11 +23,6 @@ A lightweight VS Code extension that renders LaTeX mathematical expressions dire
 | `pythonLatexDocstring.scale` | `number` | `1.0` | Scale factor applied to rendered math SVGs (`0.5`–`3.0`). |
 | `pythonLatexDocstring.showErrorHint` | `boolean` | `true` | Show a subtle `*(LaTeX error)*` hint next to malformed expressions that fall back to raw text. |
 
-## Architecture & Specifications
-
-- High-level architecture and module map: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-- Atomic system specifications: [`docs/tasks/`](docs/tasks/)
-
 ## Development
 
 ```bash
