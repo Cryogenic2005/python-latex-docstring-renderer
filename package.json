@@ -9,15 +9,52 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
-    "commands": [
-      {
-        "command": "python-latex-docstring-renderer.helloWorld",
-        "title": "Hello World"
+    "configuration": {
+      "title": "Python LaTeX Docstring Renderer",
+      "properties": {
+        "pythonLatexDocstring.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable rendering LaTeX math expressions in Python hover tooltips."
+        },
+        "pythonLatexDocstring.displayMode": {
+          "type": "string",
+          "enum": [
+            "full",
+            "mathOnly"
+          ],
+          "default": "full",
+          "description": "Display the full formatted docstring with math rendered in-place ('full') or only the rendered math expressions ('mathOnly')."
+        },
+        "pythonLatexDocstring.foregroundColor": {
+          "type": "string",
+          "default": "",
+          "description": "Override the SVG foreground text color (e.g. '#d4d4d4'). Leave empty to auto-detect from the active VS Code theme."
+        },
+        "pythonLatexDocstring.backgroundColor": {
+          "type": "string",
+          "default": "",
+          "description": "Override the SVG background color (e.g. '#1e1e1e'). Leave empty for a transparent background."
+        },
+        "pythonLatexDocstring.scale": {
+          "type": "number",
+          "default": 1.0,
+          "minimum": 0.5,
+          "maximum": 3.0,
+          "description": "Scale factor applied to rendered math SVGs."
+        },
+        "pythonLatexDocstring.showErrorHint": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a subtle hint next to malformed LaTeX expressions that fall back to raw text."
+        }
       }
-    ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run package",
@@ -31,7 +68,11 @@
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "check-types": "tsc --noEmit",
     "lint": "eslint src",
+    "test:unit": "npm run compile-tests && npx mocha --ui tdd \"out/test/unit/**/*.test.js\"",
     "test": "vscode-test"
+  },
+  "dependencies": {
+    "mathjax-full": "^3.2.2"
   },
   "devDependencies": {
     "@types/vscode": "^1.146.0",
