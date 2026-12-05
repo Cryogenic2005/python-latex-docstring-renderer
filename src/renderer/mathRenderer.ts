@@ -1,20 +1,20 @@
-import { mathjax } from 'mathjax-full/js/mathjax.js';
-import { TeX } from 'mathjax-full/js/input/tex.js';
-import { SVG } from 'mathjax-full/js/output/svg.js';
 import { liteAdaptor } from 'mathjax-full/js/adaptors/liteAdaptor.js';
 import { RegisterHTMLHandler } from 'mathjax-full/js/handlers/html.js';
-import 'mathjax-full/js/input/tex/base/BaseConfiguration.js';
+import { TeX } from 'mathjax-full/js/input/tex.js';
 import 'mathjax-full/js/input/tex/ams/AmsConfiguration.js';
+import 'mathjax-full/js/input/tex/base/BaseConfiguration.js';
 import 'mathjax-full/js/input/tex/boldsymbol/BoldsymbolConfiguration.js';
-import 'mathjax-full/js/input/tex/newcommand/NewcommandConfiguration.js';
 import 'mathjax-full/js/input/tex/mathtools/MathtoolsConfiguration.js';
+import 'mathjax-full/js/input/tex/newcommand/NewcommandConfiguration.js';
+import { mathjax } from 'mathjax-full/js/mathjax.js';
+import { SVG } from 'mathjax-full/js/output/svg.js';
 
 import { LruCache } from '../cache/lruCache.js';
 import type { RenderResult, RenderStyle } from '../types.js';
 
 const MAX_EXPRESSION_LENGTH = 4096;
 const DEFAULT_CACHE_SIZE = 256;
-const BASE_EX_IN_PX = 8.5;
+const BASE_EX_IN_PX = 7.0;
 const SAFE_PACKAGES = ['base', 'ams', 'boldsymbol', 'newcommand', 'mathtools'];
 
 function sanitizeColor(color: string, fallback: string): string {
